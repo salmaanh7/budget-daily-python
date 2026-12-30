@@ -1,0 +1,74 @@
+[
+    {
+        "user_id": "ADM-20261230-001",
+        "name": "Admin",
+        "username": "demo_admin",
+        "email": "admin@claimio.demo",
+        "password_hash": "4fa235b176841e29376abd79d4962e93$9cab98bad821e6123f98a46d864543c75ab669e22d9cd113ccbbf6e1829a6ced",
+        "role": "admin",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM",
+        "last_login": "30-Dec-2026 05:05 PM",
+        "login_count": 2
+    },
+    {
+        "user_id": "USR-20261230-001",
+        "name": "Rohan Verma",
+        "username": "rohan",
+        "email": "rohan@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    },
+    {
+        "user_id": "USR-20261230-002",
+        "name": "Ananya Sharma",
+        "username": "ananya",
+        "email": "ananya@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    },
+    {
+        "user_id": "USR-20261230-003",
+        "name": "Kabir Mehta",
+        "username": "kabir",
+        "email": "kabir@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    },
+    {
+        "user_id": "USR-20261230-004",
+        "name": "Meera Iyer",
+        "username": "meera",
+        "email": "meera@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    },
+    {
+        "user_id": "USR-20261230-005",
+        "name": "Vikram Rao",
+        "username": "vikram",
+        "email": "vikram@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    },
+    {
+        "user_id": "USR-20261230-006",
+        "name": "Sneha Desai",
+        "username": "sneha",
+        "email": "sneha@claimio.demo",
+        "password_hash": "0ad9f6f5a7e654b189a8b8d2ef613f95$d5bf5b2e453cbc6a6e1a89e916b08741e257e8aebbe34460cf8ac4c695e3c8fd",
+        "role": "employee",
+        "company": "Apex Corp",
+        "registered_on": "30-Dec-2026 05:03 PM"
+    }
+]
