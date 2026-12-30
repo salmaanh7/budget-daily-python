@@ -1,7 +1,8 @@
-"""Claimio — Corporate Travel & Field Expense Workspace Web UI (imports core logic from budget_daily.py)."""
+"""Claim.io — Corporate Travel & Field Expense Workspace Web UI (imports core logic from budget_daily.py)."""
 
 import base64
 import csv
+import hashlib
 import html
 import io
 import json
@@ -23,7 +24,7 @@ except ImportError:
 import budget_daily as bd
 
 st.set_page_config(
-    page_title="Claimio — Travel & Expense Workspace",
+    page_title="Claim.io — Travel & Expense Workspace",
     page_icon="💼",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -42,6 +43,7 @@ EMPLOYEE_MONTHLY_CAP = 5000.0
 FEEDBACK_FILE = os.path.join(bd.BASE_DIR, "feedback.json")
 FEEDBACK_CSV_FILE = os.path.join(bd.BASE_DIR, "feedback_nps.csv")
 REGISTERED_USERS_CSV_FILE = os.path.join(bd.BASE_DIR, "registered_users.csv")
+VISITORS_CSV_FILE = os.path.join(bd.BASE_DIR, "visitors.csv")
 
 # --- Design Tokens (Always-Dark Deep Pine & Slate Theme — Immune to Light/Dark Mode Toggle) ---
 
@@ -980,6 +982,7 @@ def hydrate_from_github_once():
         ("data/feedback.json", FEEDBACK_FILE),
         ("data/feedback_nps.csv", FEEDBACK_CSV_FILE),
         ("data/registered_users.csv", REGISTERED_USERS_CSV_FILE),
+        ("data/visitors.csv", VISITORS_CSV_FILE),
     ]
     for repo_path, local_path in file_map:
         if not os.path.exists(local_path):
@@ -1036,6 +1039,69 @@ def save_registered_user_record(user_obj):
     )
 
 
+def mask_ip_address(ip_str):
+    """Mask the last segment of an IPv4/IPv6 address for privacy-safe logging."""
+    if not ip_str:
+        return "unknown"
+    if "." in ip_str:
+        parts = ip_str.split(".")
+        if len(parts) == 4:
+            return f"{parts[0]}.{parts[1]}.{parts[2]}.xxx"
+    if ":" in ip_str:
+        parts = ip_str.split(":")
+        return ":".join(parts[:3]) + ":xxxx"
+    return "masked"
+
+
+def log_visitor_once():
+    """Log one privacy-safe row per browser session to data/visitors.csv (hidden from app UI)."""
+    if st.session_state.get("_visit_logged"):
+        return
+    st.session_state["_visit_logged"] = True
+
+    raw_ip = ""
+    user_agent = ""
+    tz_str = ""
+    locale_str = ""
+    try:
+        raw_ip = str(getattr(st.context, "ip_address", "") or "")
+        headers = getattr(st.context, "headers", None) or {}
+        user_agent = str(headers.get("User-Agent", "") or "")[:180]
+        tz_str = str(getattr(st.context, "timezone", "") or "")
+        locale_str = str(getattr(st.context, "locale", "") or "")
+    except Exception:
+        pass
+
+    visitor_hash = (
+        "vis_" + hashlib.sha256(raw_ip.encode("utf-8")).hexdigest()[:12]
+        if raw_ip
+        else "vis_local"
+    )
+    row = {
+        "visited_at": datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT),
+        "visitor_id_hash": visitor_hash,
+        "masked_ip": mask_ip_address(raw_ip),
+        "timezone": tz_str,
+        "locale": locale_str,
+        "user_agent": user_agent,
+    }
+    fieldnames = ["visited_at", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"]
+    file_exists = os.path.exists(VISITORS_CSV_FILE)
+    try:
+        with open(VISITORS_CSV_FILE, "a", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            if not file_exists:
+                writer.writeheader()
+            writer.writerow(row)
+        sync_file_to_github(
+            VISITORS_CSV_FILE,
+            "data/visitors.csv",
+            f"Log visit {visitor_hash}",
+        )
+    except Exception:
+        pass
+
+
 def save_feedback_entry(stars, nps_score, comment, page_name, current_user=None):
     """Save feedback & NPS strictly to backend storage (JSON + CSV, never rendered in the UI)."""
     entries = load_feedback_entries()
@@ -1076,7 +1142,7 @@ def render_feedback_popover(page_name="Auth", current_user=None):
         with st.popover("⭐ Feedback & NPS", width="content"):
             st.markdown("#### Project Feedback & NPS")
             st.caption(
-                "Help improve **Claimio**. Your rating, NPS score, and suggestions "
+                "Help improve **Claim.io**. Your rating, NPS score, and suggestions "
                 "are saved privately for the project owner and are not shown to other users."
             )
             with st.form("feedback_nps_form", clear_on_submit=True):
@@ -1479,7 +1545,7 @@ def render_sidebar(current_user, company_name, is_admin, pending_count):
         st.markdown(
             f'<div class="sb-brand">'
             f'<span class="sb-logo">{CLAIMIO_LOGO_SVG}</span>'
-            f'<div><div class="sb-title">claim<span>io</span></div>'
+            f'<div><div class="sb-title">claim<span>.io</span></div>'
             f'<div class="sb-sub">Travel &amp; expense workspace</div></div></div>'
             f'<div class="sb-workspace">'
             f'<span class="sb-ws-icon">{WORKSPACE_SVG}</span>'
@@ -1529,7 +1595,7 @@ def render_sidebar(current_user, company_name, is_admin, pending_count):
             '</div>',
             unsafe_allow_html=True,
         )
-        if st.button("About Claimio →", key="sb_about", width="stretch"):
+        if st.button("About Claim.io →", key="sb_about", width="stretch"):
             st.session_state["nav_page"] = "about"
             st.rerun()
 
@@ -2213,13 +2279,13 @@ def render_employee_logs_page(all_expenses, current_user, categories, search_q):
 
 
 def render_about_page():
-    st.subheader("About Claimio")
+    st.subheader("About Claim.io")
     with st.container(border=True):
         st.markdown(
-            "**Claimio** is a corporate travel and field-expense management workspace built to simplify "
+            "**Claim.io** is a corporate travel and field-expense management workspace built to simplify "
             "how companies track, review, and reimburse monthly employee expenses.\n\n"
             "When employees travel or work in the field, logging bills and chasing approvals often turns "
-            "into messy spreadsheets and lost receipts. Claimio brings the entire reimbursement cycle "
+            "into messy spreadsheets and lost receipts. Claim.io brings the entire reimbursement cycle "
             "into one structured workspace:"
         )
         st.markdown(
@@ -2245,7 +2311,7 @@ def render_auth_screen(users, settings):
             f'<div style="display:inline-flex;align-items:center;gap:0.65rem;">'
             f'<span class="sb-logo">{CLAIMIO_LOGO_SVG}</span>'
             f'<span style="font-size:1.65rem;font-weight:800;color:{TEXT_DARK};letter-spacing:-0.025em;">'
-            f'claim<span style="color:{MINT};font-weight:600;">io</span></span>'
+            f'claim<span style="color:{MINT};font-weight:600;">.io</span></span>'
             f'</div>'
             f'<div style="font-size:0.78rem;color:{TEXT_MUTED};margin-top:0.25rem;">{html.escape(company_name)} · Travel &amp; expense workspace</div>'
             f'</div>',
@@ -2275,7 +2341,8 @@ def render_auth_screen(users, settings):
             '<p style="margin:0;color:#FEF3C7;">'
             'Please be aware that your employee ID and submitted information may be connected to the '
             'application\'s backend, and the Admin Dashboard may be accessible to others for '
-            'educational and demonstration purposes.</p>'
+            'educational and demonstration purposes. Basic anonymous visit metrics (timestamp, '
+            'device type, and masked IP) are also recorded for demo analytics.</p>'
             '</div>',
             unsafe_allow_html=True,
         )
@@ -2369,6 +2436,7 @@ def render_auth_screen(users, settings):
 def main():
     inject_theme_css()
     expenses, budgets, categories, users, settings, _ = load_state()
+    log_visitor_once()
     company_name = bd.get_company_name(settings, users)
 
     active_user_id = st.session_state.get("user_id")
