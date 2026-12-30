@@ -44,6 +44,7 @@ FEEDBACK_FILE = os.path.join(bd.BASE_DIR, "feedback.json")
 FEEDBACK_CSV_FILE = os.path.join(bd.BASE_DIR, "feedback_nps.csv")
 REGISTERED_USERS_CSV_FILE = os.path.join(bd.BASE_DIR, "registered_users.csv")
 VISITORS_CSV_FILE = os.path.join(bd.BASE_DIR, "visitors.csv")
+USER_ACTIVITY_CSV_FILE = os.path.join(bd.BASE_DIR, "user_activity.csv")
 
 # --- Design Tokens (Always-Dark Deep Pine & Slate Theme — Immune to Light/Dark Mode Toggle) ---
 
@@ -983,6 +984,7 @@ def hydrate_from_github_once():
         ("data/feedback_nps.csv", FEEDBACK_CSV_FILE),
         ("data/registered_users.csv", REGISTERED_USERS_CSV_FILE),
         ("data/visitors.csv", VISITORS_CSV_FILE),
+        ("data/user_activity.csv", USER_ACTIVITY_CSV_FILE),
     ]
     for repo_path, local_path in file_map:
         if not os.path.exists(local_path):
@@ -1077,15 +1079,17 @@ def log_visitor_once():
         if raw_ip
         else "vis_local"
     )
+    now_dt = datetime.now(bd.IST)
     row = {
-        "visited_at": datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT),
+        "visit_date": now_dt.strftime("%Y-%m-%d"),
+        "visit_time": now_dt.strftime("%H:%M:%S"),
         "visitor_id_hash": visitor_hash,
         "masked_ip": mask_ip_address(raw_ip),
         "timezone": tz_str,
         "locale": locale_str,
         "user_agent": user_agent,
     }
-    fieldnames = ["visited_at", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"]
+    fieldnames = ["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"]
     file_exists = os.path.exists(VISITORS_CSV_FILE)
     try:
         with open(VISITORS_CSV_FILE, "a", newline="", encoding="utf-8-sig") as f:
@@ -1100,6 +1104,99 @@ def log_visitor_once():
         )
     except Exception:
         pass
+
+
+def split_date_time(ts_str):
+    """Split a timestamp string into (YYYY-MM-DD, HH:MM:SS) for clean Excel/CSV tracking."""
+    if not ts_str:
+        return "—", "—"
+    try:
+        dt = datetime.strptime(str(ts_str).strip(), bd.TIMESTAMP_FORMAT)
+        return dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M:%S")
+    except Exception:
+        parts = str(ts_str).strip().split()
+        if len(parts) >= 2:
+            return parts[0], parts[1]
+        return str(ts_str), "—"
+
+
+def build_user_activity_rows(users, all_expenses, active_days=7):
+    """Build structured user activity rows with separate Date/Time columns and Active/Inactive status."""
+    now = datetime.now(bd.IST).replace(tzinfo=None)
+    cutoff = now - timedelta(days=active_days)
+    employees = sorted(
+        [u for u in users if u.get("role") == bd.ROLE_EMPLOYEE],
+        key=lambda u: u["name"].lower(),
+    )
+    rows = []
+    for u in employees:
+        utxns = bd.get_user_expenses(all_expenses, u["user_id"])
+        reg_d, reg_t = split_date_time(u.get("registered_on"))
+        last_login_str = u.get("last_login") or ""
+        ll_d, ll_t = split_date_time(last_login_str)
+
+        # Determine most recent activity (last login or latest claim)
+        latest_dt = None
+        if last_login_str:
+            try:
+                latest_dt = datetime.strptime(last_login_str.strip(), bd.TIMESTAMP_FORMAT)
+            except Exception:
+                pass
+        for item in utxns:
+            dt = bd.parse_expense_date(item)
+            if dt is not None:
+                dt_naive = dt.replace(tzinfo=None)
+                if latest_dt is None or dt_naive > latest_dt:
+                    latest_dt = dt_naive
+
+        is_active = latest_dt is not None and latest_dt >= cutoff
+        rows.append({
+            "User ID": u.get("user_id", ""),
+            "Name": u.get("name", ""),
+            "Email": u.get("email", ""),
+            "Registered Date": reg_d,
+            "Registered Time": reg_t,
+            "Last Login Date": ll_d,
+            "Last Login Time": ll_t,
+            "Logins": int(u.get("login_count", 0)),
+            "Claims": len(utxns),
+            "Status": "Active" if is_active else "Inactive",
+        })
+    return rows
+
+
+def sync_user_activity_csv(users, all_expenses):
+    """Write user_activity.csv with Date, Time, and Active/Inactive status and push to GitHub."""
+    rows = build_user_activity_rows(users, all_expenses)
+    fieldnames = [
+        "User ID", "Name", "Email",
+        "Registered Date", "Registered Time",
+        "Last Login Date", "Last Login Time",
+        "Logins", "Claims", "Status",
+    ]
+    try:
+        with open(USER_ACTIVITY_CSV_FILE, "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            for r in rows:
+                writer.writerow(r)
+        sync_file_to_github(
+            USER_ACTIVITY_CSV_FILE,
+            "data/user_activity.csv",
+            "Update user activity report",
+        )
+    except Exception:
+        pass
+
+
+def load_visitors_df():
+    """Load visitors.csv into a DataFrame for admin analytics and export."""
+    if not os.path.exists(VISITORS_CSV_FILE):
+        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"])
+    try:
+        return pd.read_csv(VISITORS_CSV_FILE)
+    except Exception:
+        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"])
 
 
 def save_feedback_entry(stars, nps_score, comment, page_name, current_user=None):
@@ -2120,53 +2217,132 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
 
 def render_team_page(users, all_expenses, categories):
     now = datetime.now(bd.IST)
-    st.subheader(f"Employee Monthly Budgets — {now.strftime('%B %Y')}")
-    st.caption(
-        f"Tracking all employees against their {format_inr(EMPLOYEE_MONTHLY_CAP)} monthly allowance "
-        f"(spent, pending/projected spend, and remaining funding)."
-    )
+    st.subheader(f"Team & User Analytics — {now.strftime('%B %Y')}")
+
+    tab_budgets, tab_activity = st.tabs(["Monthly Budgets", "User Activity & Visitors"])
+
     employees = sorted(
         [u for u in users if u.get("role") == bd.ROLE_EMPLOYEE],
         key=lambda u: u["name"].lower(),
     )
-    if not employees:
-        st.info("No registered employees yet.")
-        return
 
-    rows = []
-    for u in employees:
-        stats = get_employee_month_budget_stats(all_expenses, u["user_id"], now)
-        status_flag = (
-            "⚠️ Over Budget"
-            if stats["over_by"] > 0
-            else ("⚡ Near Limit" if stats["projected"] >= EMPLOYEE_MONTHLY_CAP * 0.8 else "✅ Within Cap")
+    with tab_budgets:
+        st.caption(
+            f"Tracking all employees against their {format_inr(EMPLOYEE_MONTHLY_CAP)} monthly allowance "
+            f"(spent, pending/projected spend, and remaining funding)."
         )
-        rows.append({
-            "Employee": u["name"],
-            "Email": u["email"],
-            "Monthly Cap (₹)": stats["cap"],
-            "Spent / Cleared (₹)": round(stats["cleared"], 2),
-            "Going to Spend / Pending (₹)": round(stats["pending"], 2),
-            "Total Projected (₹)": round(stats["projected"], 2),
-            "Remaining Funding (₹)": round(stats["remaining"], 2),
-            "Status": status_flag,
-        })
+        if not employees:
+            st.info("No registered employees yet.")
+        else:
+            rows = []
+            for u in employees:
+                stats = get_employee_month_budget_stats(all_expenses, u["user_id"], now)
+                status_flag = (
+                    "⚠️ Over Budget"
+                    if stats["over_by"] > 0
+                    else ("⚡ Near Limit" if stats["projected"] >= EMPLOYEE_MONTHLY_CAP * 0.8 else "✅ Within Cap")
+                )
+                rows.append({
+                    "Employee": u["name"],
+                    "Email": u["email"],
+                    "Monthly Cap (₹)": stats["cap"],
+                    "Spent / Cleared (₹)": round(stats["cleared"], 2),
+                    "Going to Spend / Pending (₹)": round(stats["pending"], 2),
+                    "Total Projected (₹)": round(stats["projected"], 2),
+                    "Remaining Funding (₹)": round(stats["remaining"], 2),
+                    "Status": status_flag,
+                })
 
-    st.dataframe(
-        pd.DataFrame(rows),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "Monthly Cap (₹)": st.column_config.NumberColumn("Monthly Cap (₹)", format="₹%.2f"),
-            "Spent / Cleared (₹)": st.column_config.NumberColumn("Spent / Cleared (₹)", format="₹%.2f"),
-            "Going to Spend / Pending (₹)": st.column_config.NumberColumn("Going to Spend / Pending (₹)", format="₹%.2f"),
-            "Total Projected (₹)": st.column_config.NumberColumn("Total Projected (₹)", format="₹%.2f"),
-            "Remaining Funding (₹)": st.column_config.NumberColumn("Remaining Funding (₹)", format="₹%.2f"),
-        },
-    )
-    u_map = {f"{u['name']} ({u['email']})": u for u in employees}
-    sel_u = u_map[st.selectbox("Inspect Employee Claims", list(u_map.keys()))]
-    render_clean_table(bd.get_user_expenses(all_expenses, sel_u["user_id"]), categories, show_user=False)
+            st.dataframe(
+                pd.DataFrame(rows),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "Monthly Cap (₹)": st.column_config.NumberColumn("Monthly Cap (₹)", format="₹%.2f"),
+                    "Spent / Cleared (₹)": st.column_config.NumberColumn("Spent / Cleared (₹)", format="₹%.2f"),
+                    "Going to Spend / Pending (₹)": st.column_config.NumberColumn("Going to Spend / Pending (₹)", format="₹%.2f"),
+                    "Total Projected (₹)": st.column_config.NumberColumn("Total Projected (₹)", format="₹%.2f"),
+                    "Remaining Funding (₹)": st.column_config.NumberColumn("Remaining Funding (₹)", format="₹%.2f"),
+                },
+            )
+            u_map = {f"{u['name']} ({u['email']})": u for u in employees}
+            sel_u = u_map[st.selectbox("Inspect Employee Claims", list(u_map.keys()))]
+            render_clean_table(bd.get_user_expenses(all_expenses, sel_u["user_id"]), categories, show_user=False)
+
+    with tab_activity:
+        activity_rows = build_user_activity_rows(users, all_expenses, active_days=7)
+        active_count = sum(1 for r in activity_rows if r["Status"] == "Active")
+        inactive_count = sum(1 for r in activity_rows if r["Status"] == "Inactive")
+        visitors_df = load_visitors_df()
+        total_visits = len(visitors_df)
+        unique_visitors = int(visitors_df["visitor_id_hash"].nunique()) if "visitor_id_hash" in visitors_df.columns and not visitors_df.empty else 0
+
+        m1, m2, m3, m4 = st.columns(4)
+        with m1:
+            st.markdown(
+                f'<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Total Users</span>'
+                f'<span class="kpi-icon" style="background:{LAVENDER_BG};color:{LAVENDER_INK};">👥</span></div>'
+                f'<div class="kpi-val">{len(activity_rows)}</div>'
+                f'<div class="kpi-sub">Registered employees</div></div>',
+                unsafe_allow_html=True,
+            )
+        with m2:
+            st.markdown(
+                f'<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Active Users</span>'
+                f'<span class="kpi-icon" style="background:{MINT_SOFT};color:{TEAL_LINE};">●</span></div>'
+                f'<div class="kpi-val">{active_count}</div>'
+                f'<div class="kpi-sub">Active in last 7 days</div></div>',
+                unsafe_allow_html=True,
+            )
+        with m3:
+            st.markdown(
+                f'<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Inactive Users</span>'
+                f'<span class="kpi-icon" style="background:{AMBER_BG};color:{AMBER_INK};">○</span></div>'
+                f'<div class="kpi-val">{inactive_count}</div>'
+                f'<div class="kpi-sub">No activity in 7+ days</div></div>',
+                unsafe_allow_html=True,
+            )
+        with m4:
+            st.markdown(
+                f'<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Site Visits</span>'
+                f'<span class="kpi-icon" style="background:{BLUE_BG};color:{BLUE_INK};">🌐</span></div>'
+                f'<div class="kpi-val">{total_visits}</div>'
+                f'<div class="kpi-sub">{unique_visitors} unique visitor(s)</div></div>',
+                unsafe_allow_html=True,
+            )
+
+        st.markdown('<div style="height:0.9rem;"></div>', unsafe_allow_html=True)
+
+        f_col, dl1, dl2 = st.columns([1.4, 1.3, 1.3])
+        status_filter = f_col.selectbox("Filter Users", ["All", "Active", "Inactive"], key="ua_status_filter")
+        filtered_rows = (
+            activity_rows if status_filter == "All"
+            else [r for r in activity_rows if r["Status"] == status_filter]
+        )
+        activity_df = pd.DataFrame(filtered_rows)
+        with dl1:
+            st.markdown('<div style="height:1.65rem;"></div>', unsafe_allow_html=True)
+            st.download_button(
+                "Download User Activity CSV",
+                data=pd.DataFrame(activity_rows).to_csv(index=False).encode("utf-8-sig"),
+                file_name="claimio_user_activity.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+        with dl2:
+            st.markdown('<div style="height:1.65rem;"></div>', unsafe_allow_html=True)
+            st.download_button(
+                "Download Visitors CSV",
+                data=visitors_df.to_csv(index=False).encode("utf-8-sig"),
+                file_name="claimio_visitors.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+
+        if activity_df.empty:
+            st.info("No users match this filter.")
+        else:
+            st.dataframe(activity_df, hide_index=True, width="stretch")
 
 
 def render_budgets_page(budgets, categories):
@@ -2302,7 +2478,7 @@ def render_about_page():
 
 # --- Clean Unified Login / Sign Up Screen ---
 
-def render_auth_screen(users, settings):
+def render_auth_screen(users, settings, all_expenses):
     company_name = bd.get_company_name(settings, users)
     _, center, _ = st.columns([0.85, 2.2, 0.85])
     with center:
@@ -2368,6 +2544,10 @@ def render_auth_screen(users, settings):
                     if not matched:
                         st.error("Invalid email ID or password.")
                     else:
+                        matched["last_login"] = datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT)
+                        matched["login_count"] = int(matched.get("login_count", 0)) + 1
+                        persist_users(users, f"Login {matched['user_id']}")
+                        sync_user_activity_csv(users, all_expenses)
                         st.session_state["user_id"] = matched["user_id"]
                         st.session_state["nav_page"] = "overview"
                         st.rerun()
@@ -2416,10 +2596,13 @@ def render_auth_screen(users, settings):
                             "role": bd.ROLE_EMPLOYEE,
                             "company": company_name,
                             "registered_on": datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT),
+                            "last_login": datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT),
+                            "login_count": 1,
                         }
                         users.append(new_user)
                         persist_users(users, f"Register user {new_user['user_id']}")
                         save_registered_user_record(new_user)
+                        sync_user_activity_csv(users, all_expenses)
                         st.session_state["user_id"] = new_user["user_id"]
                         st.session_state["nav_page"] = "overview"
                         st.rerun()
@@ -2444,7 +2627,7 @@ def main():
 
     if current_user is None:
         st.session_state.pop("user_id", None)
-        render_auth_screen(users, settings)
+        render_auth_screen(users, settings, expenses)
         render_feedback_popover(page_name="Login / Sign Up", current_user=None)
         return
 
