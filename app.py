@@ -1,4 +1,4 @@
-"""Budget Daily — Dark-Forest Sidebar & Warm Cream Canvas Web UI with Feedback & NPS (imports core logic from budget_daily.py)."""
+"""Claimio — Corporate Travel & Field Expense Workspace Web UI (imports core logic from budget_daily.py)."""
 
 import base64
 import csv
@@ -23,7 +23,7 @@ except ImportError:
 import budget_daily as bd
 
 st.set_page_config(
-    page_title="budgetdaily — Expense workspace",
+    page_title="Claimio — Travel & Expense Workspace",
     page_icon="💼",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -31,10 +31,10 @@ st.set_page_config(
 
 # --- Demo Admin & Seed Configuration ---
 
-DEMO_COMPANY_NAME = "Demo Corp"
-DEMO_ADMIN_NAME = "Priya Nair"
+DEMO_COMPANY_NAME = "Apex Corp"
+DEMO_ADMIN_NAME = "Admin"
 DEMO_ADMIN_USERNAME = "demo_admin"
-DEMO_ADMIN_EMAIL = "admin@budgetdaily.demo"
+DEMO_ADMIN_EMAIL = "admin@claimio.demo"
 DEMO_ADMIN_PASSWORD = "Admin@1234"
 DEMO_EMPLOYEE_PASSWORD = "User@1234"
 
@@ -76,6 +76,20 @@ MINT_SOFT = "#0C332B"
 RED_BG = "#361418"
 RED_INK = "#F87171"
 
+CLAIMIO_LOGO_SVG = (
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<rect x="3" y="4" width="18" height="16" rx="4" stroke="#071316" stroke-width="2.2"/>'
+    '<path d="M8 12.2L10.8 15L16.2 9.4" stroke="#071316" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    '</svg>'
+)
+WORKSPACE_SVG = (
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M4 21V5C4 3.89543 4.89543 3 6 3H14C15.1046 3 16 3.89543 16 5V21" stroke="#5EEAD4" stroke-width="2"/>'
+    '<path d="M16 9H19C19.5523 9 20 9.44772 20 10V21" stroke="#5EEAD4" stroke-width="2"/>'
+    '<path d="M2 21H22" stroke="#5EEAD4" stroke-width="2" stroke-linecap="round"/>'
+    '</svg>'
+)
+
 
 def inject_theme_css():
     st.markdown(f"""
@@ -110,6 +124,14 @@ def inject_theme_css():
         }}
         header[data-testid="stHeader"] {{
             height: 0.45rem;
+            background: transparent !important;
+        }}
+        [data-testid="stToolbar"],
+        .stDeployButton,
+        #MainMenu,
+        footer {{
+            visibility: hidden !important;
+            display: none !important;
         }}
         .block-container {{
             max-width: 1280px;
@@ -878,7 +900,7 @@ def sync_file_to_github(local_path, repo_path, commit_message):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "budget-daily-app",
+        "User-Agent": "claimio-app",
     }
     sha = None
     try:
@@ -926,7 +948,7 @@ def pull_file_from_github(repo_path, local_path):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "budget-daily-app",
+        "User-Agent": "claimio-app",
     }
     try:
         req = urllib.request.Request(api_url, headers=headers, method="GET")
@@ -975,12 +997,12 @@ def persist_expenses(expenses, msg="Update expenses"):
 
 
 def persist_budgets(budgets, msg="Update budgets"):
-    persist_budgets(budgets)
+    bd.save_budgets(budgets)
     sync_file_to_github(os.path.join(bd.BASE_DIR, "budgets.json"), "data/budgets.json", msg)
 
 
 def persist_categories(categories, msg="Update categories"):
-    persist_categories(categories)
+    bd.save_categories(categories)
     sync_file_to_github(os.path.join(bd.BASE_DIR, "categories.json"), "data/categories.json", msg)
 
 
@@ -1054,7 +1076,7 @@ def render_feedback_popover(page_name="Auth", current_user=None):
         with st.popover("⭐ Feedback & NPS", width="content"):
             st.markdown("#### Project Feedback & NPS")
             st.caption(
-                "Help improve **Budget Daily**. Your rating, NPS score, and suggestions "
+                "Help improve **Claimio**. Your rating, NPS score, and suggestions "
                 "are saved privately for the project owner and are not shown to other users."
             )
             with st.form("feedback_nps_form", clear_on_submit=True):
@@ -1108,12 +1130,12 @@ def seed_demo_workspace(users, settings, budgets, categories, expenses):
     }
 
     employee_specs = [
-        ("001", "Rohan Verma", "rohan", "rohan@budgetdaily.demo"),
-        ("002", "Ananya Sharma", "ananya", "ananya@budgetdaily.demo"),
-        ("003", "Kabir Mehta", "kabir", "kabir@budgetdaily.demo"),
-        ("004", "Meera Iyer", "meera", "meera@budgetdaily.demo"),
-        ("005", "Vikram Rao", "vikram", "vikram@budgetdaily.demo"),
-        ("006", "Sneha Desai", "sneha", "sneha@budgetdaily.demo"),
+        ("001", "Rohan Verma", "rohan", "rohan@claimio.demo"),
+        ("002", "Ananya Sharma", "ananya", "ananya@claimio.demo"),
+        ("003", "Kabir Mehta", "kabir", "kabir@claimio.demo"),
+        ("004", "Meera Iyer", "meera", "meera@claimio.demo"),
+        ("005", "Vikram Rao", "vikram", "vikram@claimio.demo"),
+        ("006", "Sneha Desai", "sneha", "sneha@claimio.demo"),
     ]
     employees = []
     emp_pw_hash = bd.hash_password(DEMO_EMPLOYEE_PASSWORD)
@@ -1302,6 +1324,40 @@ def build_csv_bytes(expense_list, categories, is_admin=False):
     return buffer.getvalue().encode("utf-8-sig")
 
 
+def build_category_donut_figure(expense_list, categories):
+    if not HAS_PLOTLY or not expense_list:
+        return None
+    totals = {}
+    for item in expense_list:
+        cat = bd.normalize_category(item, categories)
+        totals[cat] = totals.get(cat, 0.0) + float(item["amount"])
+    labels = list(totals.keys())
+    values = list(totals.values())
+    palette = [TEAL_LINE, BLUE_INK, AMBER_INK, LAVENDER_INK, "#34D399", "#F472B6"]
+    fig = go.Figure(
+        data=[
+            go.Pie(
+                labels=labels,
+                values=values,
+                hole=0.62,
+                marker=dict(colors=palette[: len(labels)], line=dict(color=CARD_BG, width=2)),
+                textinfo="label+percent",
+                textfont=dict(color=TEXT_DARK, size=12),
+                hovertemplate="<b>%{label}</b><br>₹%{value:,.0f} (%{percent})<extra></extra>",
+            )
+        ]
+    )
+    fig.update_layout(
+        margin=dict(t=12, l=12, r=12, b=12),
+        height=260,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        showlegend=True,
+        legend=dict(font=dict(color=TEXT_MUTED, size=11), orientation="v", y=0.5),
+    )
+    return fig
+
+
 def build_daily_spline_figure(expense_list):
     now = datetime.now(bd.IST).date()
     days = [now - timedelta(days=i) for i in range(7, -1, -1)]
@@ -1422,11 +1478,11 @@ def render_sidebar(current_user, company_name, is_admin, pending_count):
     with st.sidebar:
         st.markdown(
             f'<div class="sb-brand">'
-            f'<span class="sb-logo">💼</span>'
-            f'<div><div class="sb-title">budget<span>daily</span></div>'
-            f'<div class="sb-sub">Expense workspace</div></div></div>'
+            f'<span class="sb-logo">{CLAIMIO_LOGO_SVG}</span>'
+            f'<div><div class="sb-title">claim<span>io</span></div>'
+            f'<div class="sb-sub">Travel &amp; expense workspace</div></div></div>'
             f'<div class="sb-workspace">'
-            f'<span class="sb-ws-icon">🏢</span>'
+            f'<span class="sb-ws-icon">{WORKSPACE_SVG}</span>'
             f'<div><div class="sb-ws-label">WORKSPACE</div>'
             f'<div class="sb-ws-name">{html.escape(company_name)}</div></div></div>'
             f'<div class="sb-section-lbl">WORKSPACE</div>',
@@ -1435,20 +1491,20 @@ def render_sidebar(current_user, company_name, is_admin, pending_count):
 
         if is_admin:
             nav_items = [
-                ("overview", "⊞   Overview"),
-                ("approvals", f"🧾   Approvals   ({pending_count})" if pending_count > 0 else "🧾   Approvals"),
-                ("team", "👥   Team"),
-                ("budgets", "💼   Budgets"),
-                ("reports", "📈   Reports"),
-                ("categories", "🏷️   Categories"),
+                ("overview", ":material/dashboard:  Overview"),
+                ("approvals", f":material/receipt_long:  Approvals ({pending_count})" if pending_count > 0 else ":material/receipt_long:  Approvals"),
+                ("team", ":material/groups:  Team"),
+                ("budgets", ":material/account_balance_wallet:  Budgets"),
+                ("reports", ":material/analytics:  Reports"),
+                ("categories", ":material/sell:  Categories"),
             ]
         else:
             nav_items = [
-                ("overview", "⊞   Overview"),
-                ("submit", "➕   Submit Claim"),
-                ("logs", f"🧾   My Claims   ({pending_count})" if pending_count > 0 else "🧾   My Claims"),
-                ("reports", "📈   Reports"),
-                ("categories", "🏷️   Categories"),
+                ("overview", ":material/dashboard:  Overview"),
+                ("submit", ":material/add_circle:  Submit Claim"),
+                ("logs", f":material/receipt_long:  My Claims ({pending_count})" if pending_count > 0 else ":material/receipt_long:  My Claims"),
+                ("reports", ":material/analytics:  Reports"),
+                ("categories", ":material/sell:  Categories"),
             ]
 
         valid_keys = [k for k, _ in nav_items] + ["about"]
@@ -1473,7 +1529,7 @@ def render_sidebar(current_user, company_name, is_admin, pending_count):
             '</div>',
             unsafe_allow_html=True,
         )
-        if st.button("About Budget Daily →", key="sb_about", width="stretch"):
+        if st.button("About Claimio →", key="sb_about", width="stretch"):
             st.session_state["nav_page"] = "about"
             st.rerun()
 
@@ -1575,7 +1631,6 @@ def render_overview(visible_expenses, users, budgets, categories, current_user, 
         f'<div class="hero-eyebrow">✦ YOUR {month_label} PULSE</div>'
         f'<div class="hero-greeting">{greeting_for_now()}, {html.escape(first_name)}</div>'
         f'<div class="hero-sub">{hero_sub}</div>'
-        f'<span class="hero-btn-ghost">{cta_text}</span>'
         f'</div>'
         f'<div class="hero-glass">'
         f'<div class="hg-label">{cap_display_label}</div>'
@@ -1585,6 +1640,14 @@ def render_overview(visible_expenses, users, budgets, categories, current_user, 
         f'</div></div>',
         unsafe_allow_html=True,
     )
+
+    cta_col, _ = st.columns([1.4, 3.6])
+    with cta_col:
+        target_page = "approvals" if is_admin else "submit"
+        if st.button(cta_text, key="hero_cta_btn", type="primary", width="stretch"):
+            st.session_state["nav_page"] = target_page
+            st.rerun()
+    st.markdown('<div style="height:0.35rem;"></div>', unsafe_allow_html=True)
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
@@ -2078,10 +2141,21 @@ def render_reports_page(visible_expenses, categories, is_admin, search_q):
         st.download_button(
             "Download CSV Report",
             data=build_csv_bytes(filtered, categories, is_admin=is_admin),
-            file_name="budget_daily_report.csv",
+            file_name="claimio_expense_report.csv",
             mime="text/csv",
             width="stretch",
         )
+
+    donut_fig = build_category_donut_figure(filtered, categories)
+    if donut_fig is not None:
+        with st.container(border=True):
+            st.markdown(
+                '<div class="panel-title">Spend by Category</div>'
+                '<div class="panel-sub">Distribution of filtered claims across expense categories</div>',
+                unsafe_allow_html=True,
+            )
+            st.plotly_chart(donut_fig, width="stretch", config={"displayModeBar": False})
+
     render_clean_table(filtered, categories, show_user=is_admin)
 
 
@@ -2139,17 +2213,24 @@ def render_employee_logs_page(all_expenses, current_user, categories, search_q):
 
 
 def render_about_page():
-    st.subheader("About Budget Daily")
+    st.subheader("About Claimio")
     with st.container(border=True):
-        st.write(
-            "Budget Daily is an educational role-based expense tracker built with Python and Streamlit. "
-            "It pairs a deep-pine navigation sidebar and warm cream dashboard canvas with salted "
-            "PBKDF2-SHA256 authentication, approval workflows, receipt storage, dynamic A–Z categories "
-            "(`Others` pinned last), and CSV reporting."
+        st.markdown(
+            "**Claimio** is a corporate travel and field-expense management workspace built to simplify "
+            "how companies track, review, and reimburse monthly employee expenses.\n\n"
+            "When employees travel or work in the field, logging bills and chasing approvals often turns "
+            "into messy spreadsheets and lost receipts. Claimio brings the entire reimbursement cycle "
+            "into one structured workspace:"
         )
         st.markdown(
-            "- **Educational Notice:** Please use dummy details only; nothing is verified with your phone number or email ID.\n"
-            "- **Currency & Timezone:** INR (`₹`) and IST (`UTC+05:30`)."
+            "- **For Employees:** Submit travel and field expenses in seconds, attach bill photos or PDFs, "
+            "track your personal ₹5,000 monthly allowance, and follow every claim from submission to payout.\n"
+            "- **For Travel & Finance Admins:** Monitor monthly spend across every team member, receive "
+            "automatic alerts when a claim exceeds an employee's monthly cap, preview attached receipts, "
+            "approve full or partial eligible amounts with manager comments, and export clean CSV reports.\n"
+            "- **Built With:** Python, Streamlit, Plotly, salted PBKDF2-SHA256 authentication, and automated GitHub persistence.\n"
+            "- **Currency & Timezone:** INR (`₹`) and IST (`UTC+05:30`).\n"
+            "- **Demo Notice:** Built for educational and demonstration purposes. Please use a random demo password when registering."
         )
 
 
@@ -2162,11 +2243,11 @@ def render_auth_screen(users, settings):
         st.markdown(
             f'<div style="text-align:center;margin:1.3rem 0 0.9rem 0;">'
             f'<div style="display:inline-flex;align-items:center;gap:0.65rem;">'
-            f'<span class="sb-logo">💼</span>'
+            f'<span class="sb-logo">{CLAIMIO_LOGO_SVG}</span>'
             f'<span style="font-size:1.65rem;font-weight:800;color:{TEXT_DARK};letter-spacing:-0.025em;">'
-            f'budget<span style="color:{HERO_END};font-weight:600;">daily</span></span>'
+            f'claim<span style="color:{MINT};font-weight:600;">io</span></span>'
             f'</div>'
-            f'<div style="font-size:0.78rem;color:{TEXT_MUTED};margin-top:0.25rem;">{html.escape(company_name)} · Expense workspace</div>'
+            f'<div style="font-size:0.78rem;color:{TEXT_MUTED};margin-top:0.25rem;">{html.escape(company_name)} · Travel &amp; expense workspace</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -2204,7 +2285,7 @@ def render_auth_screen(users, settings):
 
             with tab_login:
                 with st.form("login_form"):
-                    email = st.text_input("Email ID", placeholder="name@budgetdaily.demo")
+                    email = st.text_input("Email ID", placeholder="name@claimio.demo")
                     password = st.text_input("Password", type="password")
                     login_clicked = st.form_submit_button("Login", type="primary", width="stretch")
                 if login_clicked:
