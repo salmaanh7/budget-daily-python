@@ -1084,12 +1084,12 @@ def log_visitor_once():
         "visit_date": now_dt.strftime("%Y-%m-%d"),
         "visit_time": now_dt.strftime("%H:%M:%S"),
         "visitor_id_hash": visitor_hash,
-        "masked_ip": mask_ip_address(raw_ip),
+        "ip_address": raw_ip or "unknown",
         "timezone": tz_str,
         "locale": locale_str,
         "user_agent": user_agent,
     }
-    fieldnames = ["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"]
+    fieldnames = ["visit_date", "visit_time", "visitor_id_hash", "ip_address", "timezone", "locale", "user_agent"]
     file_exists = os.path.exists(VISITORS_CSV_FILE)
     try:
         with open(VISITORS_CSV_FILE, "a", newline="", encoding="utf-8-sig") as f:
@@ -1192,11 +1192,11 @@ def sync_user_activity_csv(users, all_expenses):
 def load_visitors_df():
     """Load visitors.csv into a DataFrame for admin analytics and export."""
     if not os.path.exists(VISITORS_CSV_FILE):
-        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"])
+        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "ip_address", "timezone", "locale", "user_agent"])
     try:
         return pd.read_csv(VISITORS_CSV_FILE)
     except Exception:
-        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "masked_ip", "timezone", "locale", "user_agent"])
+        return pd.DataFrame(columns=["visit_date", "visit_time", "visitor_id_hash", "ip_address", "timezone", "locale", "user_agent"])
 
 
 def save_feedback_entry(stars, nps_score, comment, page_name, current_user=None):
@@ -2518,7 +2518,7 @@ def render_auth_screen(users, settings, all_expenses):
             'Please be aware that your employee ID and submitted information may be connected to the '
             'application\'s backend, and the Admin Dashboard may be accessible to others for '
             'educational and demonstration purposes. Basic anonymous visit metrics (timestamp, '
-            'device type, and masked IP) are also recorded for demo analytics.</p>'
+            'device type, and IP address) are also recorded for demo analytics.</p>'
             '</div>',
             unsafe_allow_html=True,
         )
