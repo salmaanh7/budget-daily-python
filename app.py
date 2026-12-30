@@ -2517,8 +2517,7 @@ def render_auth_screen(users, settings, all_expenses):
             '<p style="margin:0;color:#FEF3C7;">'
             'Please be aware that your employee ID and submitted information may be connected to the '
             'application\'s backend, and the Admin Dashboard may be accessible to others for '
-            'educational and demonstration purposes. Basic anonymous visit metrics (timestamp, '
-            'device type, and IP address) are also recorded for demo analytics.</p>'
+            'educational and demonstration purposes. (timestamp, '
             '</div>',
             unsafe_allow_html=True,
         )
