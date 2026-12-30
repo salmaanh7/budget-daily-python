@@ -243,18 +243,18 @@
         "owner_name": "max payne",
         "owner_username": "qwerty321",
         "timestamp": "30-Dec-2026 03:25 PM",
-        "amount": 500.0,
+        "amount": 350.0,
         "original_claimed_amount": 500.0,
         "category": "Travel",
         "payment_method": "Card",
         "description": "No description",
         "receipt_path": null,
-        "status": "Pending",
+        "status": "Approved",
         "exceeds_budget": false,
         "over_budget_by": 0.0,
-        "approved_on": null,
+        "approved_on": "30-Dec-2026 03:27 PM",
         "encashed_on": null,
-        "reviewed_by": null,
-        "admin_note": ""
+        "reviewed_by": "demo_admin",
+        "admin_note": "[Partial: ₹350.00 of ₹500.00] Approved"
     }
 ]
