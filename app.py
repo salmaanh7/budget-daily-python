@@ -911,6 +911,79 @@ def sync_file_to_github(local_path, repo_path, commit_message):
         return False
 
 
+def pull_file_from_github(repo_path, local_path):
+    """Download a persisted data file from GitHub if GITHUB_TOKEN and GITHUB_REPO are set."""
+    try:
+        token = st.secrets.get("GITHUB_TOKEN", "")
+        repo = st.secrets.get("GITHUB_REPO", "")
+        branch = st.secrets.get("GITHUB_BRANCH", "main")
+    except Exception:
+        return False
+    if not token or not repo:
+        return False
+
+    api_url = f"https://api.github.com/repos/{repo}/contents/{repo_path}?ref={branch}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "budget-daily-app",
+    }
+    try:
+        req = urllib.request.Request(api_url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            content_b64 = data.get("content", "")
+            if not content_b64:
+                return False
+            raw_bytes = base64.b64decode(content_b64)
+            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+            with open(local_path, "wb") as out_f:
+                out_f.write(raw_bytes)
+            return True
+    except Exception:
+        return False
+
+
+def hydrate_from_github_once():
+    """Restore persisted JSON/CSV files from GitHub once after a cold start or reboot."""
+    if st.session_state.get("_github_hydrated"):
+        return
+    st.session_state["_github_hydrated"] = True
+    file_map = [
+        ("data/users.json", os.path.join(bd.BASE_DIR, "users.json")),
+        ("data/expenses.json", os.path.join(bd.BASE_DIR, "expenses.json")),
+        ("data/budgets.json", os.path.join(bd.BASE_DIR, "budgets.json")),
+        ("data/categories.json", os.path.join(bd.BASE_DIR, "categories.json")),
+        ("data/settings.json", os.path.join(bd.BASE_DIR, "settings.json")),
+        ("data/feedback.json", FEEDBACK_FILE),
+        ("data/feedback_nps.csv", FEEDBACK_CSV_FILE),
+        ("data/registered_users.csv", REGISTERED_USERS_CSV_FILE),
+    ]
+    for repo_path, local_path in file_map:
+        if not os.path.exists(local_path):
+            pull_file_from_github(repo_path, local_path)
+
+
+def persist_users(users, msg="Update users"):
+    bd.save_users(users)
+    sync_file_to_github(os.path.join(bd.BASE_DIR, "users.json"), "data/users.json", msg)
+
+
+def persist_expenses(expenses, msg="Update expenses"):
+    bd.save_expenses(expenses)
+    sync_file_to_github(os.path.join(bd.BASE_DIR, "expenses.json"), "data/expenses.json", msg)
+
+
+def persist_budgets(budgets, msg="Update budgets"):
+    persist_budgets(budgets)
+    sync_file_to_github(os.path.join(bd.BASE_DIR, "budgets.json"), "data/budgets.json", msg)
+
+
+def persist_categories(categories, msg="Update categories"):
+    persist_categories(categories)
+    sync_file_to_github(os.path.join(bd.BASE_DIR, "categories.json"), "data/categories.json", msg)
+
+
 def write_feedback_csv(entries):
     """Write all feedback & NPS entries to a backend CSV file (Excel-compatible)."""
     fieldnames = [
@@ -961,6 +1034,11 @@ def save_feedback_entry(stars, nps_score, comment, page_name, current_user=None)
     entries.append(entry)
     bd.save_json_file(FEEDBACK_FILE, entries)
     write_feedback_csv(entries)
+    sync_file_to_github(
+        FEEDBACK_FILE,
+        "data/feedback.json",
+        f"Add feedback JSON {entry['feedback_id']}",
+    )
     sync_file_to_github(
         FEEDBACK_CSV_FILE,
         "data/feedback_nps.csv",
@@ -1058,10 +1136,10 @@ def seed_demo_workspace(users, settings, budgets, categories, expenses):
     bd.save_settings(settings)
 
     budgets.update({"overall": 65000.0, "Food": 15000.0, "Software": 15000.0, "Travel": 25000.0})
-    bd.save_budgets(budgets)
+    persist_budgets(budgets)
 
     categories[:] = bd.sort_categories(["Food", "Software", "Travel", bd.LAST_CATEGORY])
-    bd.save_categories(categories)
+    persist_categories(categories)
 
     emp_by_user = {u["username"]: u for u in employees}
     sample_entries = [
@@ -1104,6 +1182,7 @@ def seed_demo_workspace(users, settings, budgets, categories, expenses):
 
 
 def load_state():
+    hydrate_from_github_once()
     expenses = bd.load_expenses()
     budgets = bd.load_budgets()
     categories = bd.load_categories()
@@ -1721,7 +1800,7 @@ def render_submit_page(all_expenses, current_user, categories):
                             chosen_cat = existing
                         else:
                             categories.append(formatted)
-                            bd.save_categories(categories)
+                            persist_categories(categories)
                             chosen_cat = formatted
                 if cat_err:
                     st.error(cat_err)
@@ -1755,7 +1834,7 @@ def render_submit_page(all_expenses, current_user, categories):
                             "reviewed_by": None,
                             "admin_note": "",
                         })
-                        bd.save_expenses(all_expenses)
+                        persist_expenses(all_expenses)
                         if exceeds_cap:
                             st.warning(
                                 f"⚠️ **Monthly Budget Exceeded!** This claim (`{txn_id}` — {format_inr_exact(amount)}) "
@@ -1814,6 +1893,20 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
                         f"Employee's Remaining Monthly Eligibility: **{format_inr_exact(emp_stats['remaining'])}**"
                     )
 
+                receipt_path = target.get("receipt_path")
+                if receipt_path and os.path.exists(receipt_path):
+                    with st.expander("📎 View Attached Bill / Receipt"):
+                        if receipt_path.lower().endswith(".pdf"):
+                            with open(receipt_path, "rb") as pdf_f:
+                                st.download_button(
+                                    "Download Attached PDF Receipt",
+                                    data=pdf_f.read(),
+                                    file_name=os.path.basename(receipt_path),
+                                    mime="application/pdf",
+                                )
+                        else:
+                            st.image(receipt_path, caption=f"Receipt for {target['id']}", width=420)
+
                 c_amt, c_note = st.columns([1, 2])
                 approved_amt = c_amt.number_input(
                     "Approved Amount (₹) — Full or Partial",
@@ -1844,7 +1937,7 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
                         target["reviewed_by"] = current_user["username"]
                         note_prefix = f"[Partial: {format_inr_exact(approved_amt)} of {format_inr_exact(claimed_amt)}] " if is_partial else ""
                         target["admin_note"] = (note_prefix + admin_note.strip()).strip()
-                        bd.save_expenses(all_expenses)
+                        persist_expenses(all_expenses)
                         st.success(f"Approved {target['id']} for {format_inr_exact(approved_amt)}.")
                         st.rerun()
 
@@ -1860,7 +1953,7 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
                         target["reviewed_by"] = current_user["username"]
                         note_prefix = f"[Partial: {format_inr_exact(approved_amt)} of {format_inr_exact(claimed_amt)}] " if is_partial else ""
                         target["admin_note"] = (note_prefix + admin_note.strip()).strip()
-                        bd.save_expenses(all_expenses)
+                        persist_expenses(all_expenses)
                         st.success(f"Approved and encashed {target['id']} for {format_inr_exact(approved_amt)}.")
                         st.rerun()
 
@@ -1868,7 +1961,7 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
                     target["status"] = bd.STATUS_REJECTED
                     target["reviewed_by"] = current_user["username"]
                     target["admin_note"] = admin_note.strip()
-                    bd.save_expenses(all_expenses)
+                    persist_expenses(all_expenses)
                     st.warning(f"Rejected {target['id']}.")
                     st.rerun()
 
@@ -1888,7 +1981,7 @@ def render_approvals_page(all_expenses, current_user, categories, search_q):
                     if ref.strip():
                         existing = target.get("admin_note", "").strip()
                         target["admin_note"] = f"{existing} | {ref.strip()}" if existing else ref.strip()
-                    bd.save_expenses(all_expenses)
+                    persist_expenses(all_expenses)
                     st.success(f"Marked {target['id']} as Encashed.")
                     st.rerun()
 
@@ -1956,7 +2049,7 @@ def render_budgets_page(budgets, categories):
             new_ov = st.number_input("Overall Cap (₹)", min_value=100.0, value=float(budgets.get("overall", 65000.0)), step=1000.0)
             if st.form_submit_button("Save Company Budget", type="primary", width="stretch"):
                 budgets["overall"] = float(new_ov)
-                bd.save_budgets(budgets)
+                persist_budgets(budgets)
                 st.success(f"Updated company budget to {format_inr(new_ov)}.")
                 st.rerun()
     with c2.container(border=True):
@@ -1966,7 +2059,7 @@ def render_budgets_page(budgets, categories):
             new_c = st.number_input("Category Cap (₹)", min_value=100.0, value=float(budgets.get(cat, 15000.0)), step=500.0)
             if st.form_submit_button("Save Category Budget", type="primary", width="stretch"):
                 budgets[cat] = float(new_c)
-                bd.save_budgets(budgets)
+                persist_budgets(budgets)
                 st.success(f"Updated {cat} budget to {format_inr(new_c)}.")
                 st.rerun()
 
@@ -2021,7 +2114,7 @@ def render_categories_page(visible_expenses, all_expenses, budgets, categories, 
                     st.warning(f"'{name}' already exists.")
                 else:
                     categories.append(name)
-                    bd.save_categories(categories)
+                    persist_categories(categories)
                     st.success(f"Added '{name}' (sorted A–Z above Others).")
                     st.rerun()
 
@@ -2040,7 +2133,7 @@ def render_employee_logs_page(all_expenses, current_user, categories, search_q):
             if st.button("Delete Claim", key=f"del_{target['id']}"):
                 remove_file_safely(target.get("receipt_path"))
                 all_expenses.remove(target)
-                bd.save_expenses(all_expenses)
+                persist_expenses(all_expenses)
                 st.success(f"Deleted {target['id']}.")
                 st.rerun()
 
@@ -2177,7 +2270,7 @@ def render_auth_screen(users, settings):
                             "registered_on": datetime.now(bd.IST).strftime(bd.TIMESTAMP_FORMAT),
                         }
                         users.append(new_user)
-                        bd.save_users(users)
+                        persist_users(users, f"Register user {new_user['user_id']}")
                         save_registered_user_record(new_user)
                         st.session_state["user_id"] = new_user["user_id"]
                         st.session_state["nav_page"] = "overview"
